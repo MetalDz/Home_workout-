@@ -1,0 +1,6 @@
+{
+  "name": "PulseHome",
+  "description": "Guided daily home workouts with video demonstrations, voice coaching, calorie tracking, rest timers, and lifestyle habit tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

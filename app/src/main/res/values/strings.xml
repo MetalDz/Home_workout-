@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">PulseHome</string>
+    <string name="widget_pulsehome_description">Quick view of your daily steps, water intake, calories left, habits, and sleep schedule</string>
+    <string name="widget_default_schedule">Daily Summary</string>
+    <string name="widget_label_steps">STEPS</string>
+    <string name="widget_label_water">WATER</string>
+    <string name="widget_label_calories">LEFT</string>
+    <string name="widget_label_habits">HABITS</string>
+    <string name="widget_unit_glasses">glasses</string>
+    <string name="widget_unit_kcal_left">kcal</string>
+    <string name="widget_unit_done">done</string>
+</resources>

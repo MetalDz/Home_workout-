@@ -1,0 +1,395 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "User fitness goals, voice coaching preference, and default rest timer settings.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this profile."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in greeting."
+        },
+        "dailyCalorieGoal": {
+          "type": "integer",
+          "description": "Target daily calorie intake in kcal."
+        },
+        "dailyWorkoutMinutesGoal": {
+          "type": "integer",
+          "description": "Target daily active workout minutes."
+        },
+        "weeklyWorkoutsGoal": {
+          "type": "integer",
+          "description": "Target completed workouts per week."
+        },
+        "voiceCoachEnabled": {
+          "type": "boolean",
+          "description": "Whether TextToSpeech voice coaching is active."
+        },
+        "restTimerSeconds": {
+          "type": "integer",
+          "description": "Default rest timer duration in seconds."
+        },
+        "dailyStepsGoal": {
+          "type": "integer",
+          "description": "Optional target daily step count."
+        },
+        "dailyWaterGoalGlasses": {
+          "type": "integer",
+          "description": "Optional target daily glasses of water (250 ml each)."
+        },
+        "waterReminderEnabled": {
+          "type": "boolean",
+          "description": "Optional flag indicating whether hydration notifications are enabled."
+        },
+        "waterReminderIntervalMinutes": {
+          "type": "integer",
+          "description": "Optional reminder interval in minutes."
+        },
+        "waterReminderStartHour": {
+          "type": "integer",
+          "description": "Optional reminder window start hour (0-23)."
+        },
+        "waterReminderEndHour": {
+          "type": "integer",
+          "description": "Optional reminder window end hour (1-23)."
+        },
+        "sleepReminderEnabled": {
+          "type": "boolean",
+          "description": "Optional flag enabling daily bedtime wind-down notification."
+        },
+        "sleepHour": {
+          "type": "integer",
+          "description": "Optional bedtime reminder hour (0-23)."
+        },
+        "sleepMinute": {
+          "type": "integer",
+          "description": "Optional bedtime reminder minute (0-59)."
+        },
+        "wakeReminderEnabled": {
+          "type": "boolean",
+          "description": "Optional flag enabling daily morning wake-up notification."
+        },
+        "wakeHour": {
+          "type": "integer",
+          "description": "Optional wake-up reminder hour (0-23)."
+        },
+        "wakeMinute": {
+          "type": "integer",
+          "description": "Optional wake-up reminder minute (0-59)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "dailyCalorieGoal",
+        "dailyWorkoutMinutesGoal",
+        "weeklyWorkoutsGoal",
+        "voiceCoachEnabled",
+        "restTimerSeconds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyActivity": {
+      "title": "Daily Activity",
+      "description": "Daily step count and water intake glasses synced per dateKey.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this daily record."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Local calendar date key in YYYY-MM-DD format."
+        },
+        "stepsCount": {
+          "type": "integer",
+          "description": "Total steps logged for this day."
+        },
+        "waterGlasses": {
+          "type": "integer",
+          "description": "Total 250 ml glasses of water consumed for this day."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "stepsCount",
+        "waterGlasses",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkoutLog": {
+      "title": "Workout Log",
+      "description": "Completed home workout session history record.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this log."
+        },
+        "routineId": {
+          "type": "string",
+          "description": "Identifier of the completed routine."
+        },
+        "routineTitle": {
+          "type": "string",
+          "description": "Title of the completed routine."
+        },
+        "category": {
+          "type": "string",
+          "description": "Workout category label."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Total active duration in seconds."
+        },
+        "caloriesBurned": {
+          "type": "integer",
+          "description": "Estimated calories burned in kcal."
+        },
+        "exercisesCompleted": {
+          "type": "integer",
+          "description": "Number of exercises completed."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Local calendar date key in YYYY-MM-DD format."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when workout completed (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "routineId",
+        "routineTitle",
+        "category",
+        "durationSeconds",
+        "caloriesBurned",
+        "exercisesCompleted",
+        "dateKey",
+        "createdAt"
+      ]
+    },
+    "CalorieLog": {
+      "title": "Calorie Log",
+      "description": "Daily meal intake or manual exercise calorie burn entry.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this entry."
+        },
+        "entryType": {
+          "type": "string",
+          "enum": ["meal", "burn"],
+          "description": "Whether the entry adds intake (meal) or expenditure (burn)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Name of meal or activity."
+        },
+        "mealCategory": {
+          "type": "string",
+          "enum": ["breakfast", "lunch", "dinner", "snack", "activity"],
+          "description": "Meal or activity group."
+        },
+        "calories": {
+          "type": "integer",
+          "description": "Calories in kcal."
+        },
+        "proteinGrams": {
+          "type": "integer",
+          "description": "Protein content in grams."
+        },
+        "carbsGrams": {
+          "type": "integer",
+          "description": "Carbohydrate content in grams."
+        },
+        "fatGrams": {
+          "type": "integer",
+          "description": "Fat content in grams."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Local calendar date key in YYYY-MM-DD format."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when logged (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last edited (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "entryType",
+        "title",
+        "mealCategory",
+        "calories",
+        "proteinGrams",
+        "carbsGrams",
+        "fatGrams",
+        "dateKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Habit": {
+      "title": "Lifestyle Habit",
+      "description": "Recurring daily lifestyle habit tracked by the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this habit."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short habit title."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["hydration", "sleep", "movement", "nutrition", "mindfulness"],
+          "description": "Lifestyle category."
+        },
+        "targetCount": {
+          "type": "integer",
+          "description": "Daily target repetitions/units."
+        },
+        "unit": {
+          "type": "string",
+          "description": "Unit label such as glasses, min, steps, or done."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional motivational cue or reminder note."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when habit was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when habit was updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "category",
+        "targetCount",
+        "unit",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HabitCheck": {
+      "title": "Habit Check",
+      "description": "Daily completion progress record for a specific habit and date.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this check."
+        },
+        "habitId": {
+          "type": "string",
+          "description": "Parent habit document ID."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Local calendar date key in YYYY-MM-DD format."
+        },
+        "progressCount": {
+          "type": "integer",
+          "description": "Current progress count toward the habit target."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "True when daily target is met."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when progress updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "habitId",
+        "dateKey",
+        "progressCount",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user's profile and daily fitness/calorie/timer/step/water goals."
+    },
+    "/users/{userId}/dailyActivity/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyActivity" },
+      "description": "Daily step counts and water intake glasses keyed by YYYY-MM-DD."
+    },
+    "/users/{userId}/workoutLogs/{logId}": {
+      "schema": { "$ref": "#/entities/WorkoutLog" },
+      "description": "Completed workout history logs scoped to the user."
+    },
+    "/users/{userId}/calorieLogs/{logId}": {
+      "schema": { "$ref": "#/entities/CalorieLog" },
+      "description": "Daily meal calorie intake and manual exercise burn logs scoped to the user."
+    },
+    "/users/{userId}/habits/{habitId}": {
+      "schema": { "$ref": "#/entities/Habit" },
+      "description": "Lifestyle habits configured by the user."
+    },
+    "/users/{userId}/habitChecks/{checkId}": {
+      "schema": { "$ref": "#/entities/HabitCheck" },
+      "description": "Daily progress checks keyed by habitId_dateKey for each habit."
+    }
+  }
+}
