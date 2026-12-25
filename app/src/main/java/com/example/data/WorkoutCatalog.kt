@@ -70,6 +70,28 @@ data class WorkoutRoutine(
         total
     }
 
+    val warmUpRestSeconds: Int by lazy {
+        if (warmUpExercises.isEmpty()) 0
+        else {
+            var total = 0
+            val lastIdx = warmUpExercises.lastIndex
+            for (i in 0..lastIdx) {
+                total += if (i < lastIdx) {
+                    warmUpExercises[i].restAfterSeconds.coerceAtLeast(WorkoutCatalog.WARM_UP_REST_SECONDS)
+                } else {
+                    WorkoutCatalog.BEFORE_PRACTICE_REST_SECONDS
+                }
+            }
+            total
+        }
+    }
+
+    val finalRecoverySeconds: Int by lazy {
+        val last = exercises.lastOrNull() ?: return@lazy 0
+        val raw = if (last.restAfterSeconds > 0) last.restAfterSeconds else 20
+        raw.coerceIn(10, WorkoutCatalog.MAX_FINAL_RECOVERY_SECONDS)
+    }
+
     val warmUpCalories: Int by lazy {
         var total = 0
         for (ex in warmUpExercises) total += ex.caloriesEstimate
@@ -83,12 +105,12 @@ data class WorkoutRoutine(
     }
 
     val totalDurationSeconds: Int by lazy {
-        var total = warmUpDurationSeconds
+        var total = WorkoutCatalog.INITIAL_PREP_REST_SECONDS + warmUpDurationSeconds + warmUpRestSeconds
         val lastIdx = exercises.lastIndex
         for (i in 0..lastIdx) {
             val ex = exercises[i]
             total += ex.durationSeconds
-            if (i < lastIdx) total += ex.restAfterSeconds
+            total += if (i < lastIdx) ex.restAfterSeconds else finalRecoverySeconds
         }
         total
     }
@@ -117,6 +139,11 @@ data class CategoryGroup(
 )
 
 object WorkoutCatalog {
+    const val INITIAL_PREP_REST_SECONDS = 10
+    const val WARM_UP_REST_SECONDS = 10
+    const val BEFORE_PRACTICE_REST_SECONDS = 15
+    const val MAX_FINAL_RECOVERY_SECONDS = 30
+
     val categoryGroups = listOf(
         CategoryGroup(
             title = "Tendon & Strength",
@@ -1976,7 +2003,7 @@ object WorkoutCatalog {
         name = "Arm Circles & Shoulder Rolls",
         targetMuscles = "Warm-Up · Shoulders · Wrists",
         durationSeconds = 25,
-        restAfterSeconds = 0,
+        restAfterSeconds = WARM_UP_REST_SECONDS,
         caloriesEstimate = 5,
         repsHint = "Smooth circles",
         coachingCue = "Roll arms forward then backward in wide, relaxed circles to lubricate your shoulders.",
@@ -1994,7 +2021,7 @@ object WorkoutCatalog {
         name = "Hip Circles & Torso Twists",
         targetMuscles = "Warm-Up · Spine · Hips",
         durationSeconds = 25,
-        restAfterSeconds = 0,
+        restAfterSeconds = WARM_UP_REST_SECONDS,
         caloriesEstimate = 5,
         repsHint = "Easy rotation",
         coachingCue = "Keep your knees soft and pivot gently side to side to awaken your spine and hips.",
@@ -2012,7 +2039,7 @@ object WorkoutCatalog {
         name = "Brisk Marching in Place",
         targetMuscles = "Warm-Up · Heart Rate · Legs",
         durationSeconds = 30,
-        restAfterSeconds = 0,
+        restAfterSeconds = WARM_UP_REST_SECONDS,
         caloriesEstimate = 7,
         repsHint = "Light cadence",
         coachingCue = "Lift knees smoothly and swing opposite arms to raise circulation before training.",
@@ -2030,7 +2057,7 @@ object WorkoutCatalog {
         name = "Dynamic Leg Swings",
         targetMuscles = "Warm-Up · Hip Flexors · Hamstrings",
         durationSeconds = 30,
-        restAfterSeconds = 0,
+        restAfterSeconds = WARM_UP_REST_SECONDS,
         caloriesEstimate = 7,
         repsHint = "Controlled swings",
         coachingCue = "Keep your torso upright and swing each leg lightly to prepare for kicks and stances.",
@@ -2048,7 +2075,7 @@ object WorkoutCatalog {
         name = "Overhead Reach & Side Open",
         targetMuscles = "Warm-Up · Back · Breathing",
         durationSeconds = 25,
-        restAfterSeconds = 0,
+        restAfterSeconds = WARM_UP_REST_SECONDS,
         caloriesEstimate = 4,
         repsHint = "Deep nasal breaths",
         coachingCue = "Inhale tall overhead and lean gently left and right to open your ribs and back.",
@@ -2066,7 +2093,7 @@ object WorkoutCatalog {
         name = "Calves, Ankles & Wrist Wake-Up",
         targetMuscles = "Warm-Up · Joints · Balance",
         durationSeconds = 25,
-        restAfterSeconds = 0,
+        restAfterSeconds = WARM_UP_REST_SECONDS,
         caloriesEstimate = 4,
         repsHint = "Easy bounce",
         coachingCue = "Rise lightly onto the balls of your feet while circling wrists to prep joints for bodyweight load.",
@@ -2084,7 +2111,7 @@ object WorkoutCatalog {
         name = "Rib Expansion Breathing",
         targetMuscles = "Warm-Up · Diaphragm · Focus",
         durationSeconds = 25,
-        restAfterSeconds = 0,
+        restAfterSeconds = WARM_UP_REST_SECONDS,
         caloriesEstimate = 3,
         repsHint = "3 slow breaths",
         coachingCue = "Expand your ribs wide on a nasal inhale and let your belly soften before starting your session.",

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -63,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.coach.VoiceCoach
 import com.example.data.DateKeyUtils
+import com.example.data.DemoAnimationType
+import com.example.data.WorkoutCatalog
 import com.example.data.WorkoutRoutine
 import com.example.ui.components.CircularProgressRing
 import com.example.ui.components.ExerciseDemoCanvas
@@ -79,11 +82,16 @@ import kotlinx.coroutines.delay
 import com.example.ui.icons.PulseIcons
 
 private enum class PlayerPhase {
+    GET_READY,
     WARM_UP,
+    WARM_UP_REST,
     EXERCISE,
     REST,
     COMPLETE
 }
+
+private fun PlayerPhase.isRestLike(): Boolean =
+    this == PlayerPhase.GET_READY || this == PlayerPhase.WARM_UP_REST || this == PlayerPhase.REST
 
 @Composable
 fun WorkoutPlayerScreen(
@@ -134,9 +142,7 @@ fun WorkoutPlayerScreen(
     var voiceEnabled by remember { mutableStateOf(initialVoiceCoachEnabled) }
     var warmUpIndex by remember { mutableIntStateOf(0) }
     var exerciseIndex by remember { mutableIntStateOf(0) }
-    var phase by remember {
-        mutableStateOf(if (warmUps.isNotEmpty()) PlayerPhase.WARM_UP else PlayerPhase.EXERCISE)
-    }
+    var phase by remember { mutableStateOf(PlayerPhase.GET_READY) }
     var isPaused by remember { mutableStateOf(false) }
     var speedMultiplier by remember { mutableFloatStateOf(1f) }
     var showExitDialog by remember { mutableStateOf(false) }
@@ -149,35 +155,59 @@ fun WorkoutPlayerScreen(
     val nextWarmUp = warmUps.getOrNull(warmUpIndex + 1)
     val currentExercise = exercises[safeExerciseIndex]
     val nextExercise = exercises.getOrNull(safeExerciseIndex + 1)
+    val firstMove = warmUps.firstOrNull() ?: exercises.first()
+    val isBeforeMainPractice = phase == PlayerPhase.WARM_UP_REST && nextWarmUp == null
+    val isFinalRecovery = phase == PlayerPhase.REST && nextExercise == null
     val totalSteps = warmUps.size + exercises.size
-
-    val plannedDurationSeconds = remember(routine.id) {
-        (warmUps.sumOf { it.durationSeconds } + exercises.sumOf { it.durationSeconds + it.restAfterSeconds })
-            .coerceAtLeast(1)
-    }
 
     fun resolveRestSeconds(exerciseRest: Int): Int =
         if (exerciseRest > 0) exerciseRest.coerceIn(5, 300) else defaultRestSeconds.coerceIn(10, 120)
 
-    var remainingSeconds by remember(warmUpIndex, safeExerciseIndex, phase) {
-        mutableIntStateOf(
-            when (phase) {
-                PlayerPhase.WARM_UP -> currentWarmUp?.durationSeconds ?: 25
-                PlayerPhase.EXERCISE -> currentExercise.durationSeconds
-                PlayerPhase.REST -> resolveRestSeconds(currentExercise.restAfterSeconds)
-                PlayerPhase.COMPLETE -> 0
+    fun resolveWarmUpRestSeconds(index: Int): Int =
+        if (index < warmUps.lastIndex) {
+            warmUps[index].restAfterSeconds.coerceAtLeast(WorkoutCatalog.WARM_UP_REST_SECONDS)
+        } else {
+            WorkoutCatalog.BEFORE_PRACTICE_REST_SECONDS
+        }
+
+    fun resolveFinalRecoverySeconds(exerciseRest: Int): Int =
+        resolveRestSeconds(exerciseRest).coerceIn(10, WorkoutCatalog.MAX_FINAL_RECOVERY_SECONDS)
+
+    val plannedDurationSeconds = remember(routine.id, defaultRestSeconds) {
+        var total = WorkoutCatalog.INITIAL_PREP_REST_SECONDS
+        for (i in warmUps.indices) {
+            total += warmUps[i].durationSeconds + resolveWarmUpRestSeconds(i)
+        }
+        for (i in exercises.indices) {
+            val ex = exercises[i]
+            total += ex.durationSeconds
+            total += if (i < exercises.lastIndex) {
+                resolveRestSeconds(ex.restAfterSeconds)
+            } else {
+                resolveFinalRecoverySeconds(ex.restAfterSeconds)
             }
-        )
+        }
+        total.coerceAtLeast(1)
+    }
+
+    fun phaseDuration(): Int = when (phase) {
+        PlayerPhase.GET_READY -> WorkoutCatalog.INITIAL_PREP_REST_SECONDS
+        PlayerPhase.WARM_UP -> currentWarmUp?.durationSeconds ?: 25
+        PlayerPhase.WARM_UP_REST -> resolveWarmUpRestSeconds(warmUpIndex)
+        PlayerPhase.EXERCISE -> currentExercise.durationSeconds
+        PlayerPhase.REST -> if (nextExercise != null) {
+            resolveRestSeconds(currentExercise.restAfterSeconds)
+        } else {
+            resolveFinalRecoverySeconds(currentExercise.restAfterSeconds)
+        }
+        PlayerPhase.COMPLETE -> 1
+    }
+
+    var remainingSeconds by remember(warmUpIndex, safeExerciseIndex, phase) {
+        mutableIntStateOf(if (phase == PlayerPhase.COMPLETE) 0 else phaseDuration())
     }
     var phaseTotalSeconds by remember(warmUpIndex, safeExerciseIndex, phase) {
-        mutableIntStateOf(
-            when (phase) {
-                PlayerPhase.WARM_UP -> currentWarmUp?.durationSeconds ?: 25
-                PlayerPhase.EXERCISE -> currentExercise.durationSeconds
-                PlayerPhase.REST -> resolveRestSeconds(currentExercise.restAfterSeconds)
-                PlayerPhase.COMPLETE -> 1
-            }
-        )
+        mutableIntStateOf(phaseDuration())
     }
 
     LaunchedEffect(voiceEnabled) {
@@ -188,20 +218,40 @@ fun WorkoutPlayerScreen(
     // Voice cues on phase/exercise transitions
     LaunchedEffect(warmUpIndex, safeExerciseIndex, phase) {
         when (phase) {
+            PlayerPhase.GET_READY -> {
+                val startLabel = if (warmUps.isNotEmpty()) "warm-up" else "practice"
+                coach.speak(
+                    "Get ready for ${routine.title}. Take a short rest before we begin $startLabel with ${firstMove.name}."
+                )
+                coach.pulseHaptic(40L)
+            }
             PlayerPhase.WARM_UP -> {
                 val move = currentWarmUp ?: return@LaunchedEffect
-                val prefix = if (warmUpIndex == 0) "First, let's warm up before ${routine.title}. " else "Next warm-up: "
+                val prefix = if (warmUpIndex == 0) "First warm-up: " else "Next warm-up: "
                 coach.speak("$prefix${move.name}. ${move.coachingCue}")
                 coach.pulseHaptic(40L)
             }
+            PlayerPhase.WARM_UP_REST -> {
+                val cue = if (nextWarmUp != null) {
+                    "Nice work! Rest briefly. Next warm-up: ${nextWarmUp.name}."
+                } else {
+                    "Warm-up complete! Take a short rest before practice begins. First exercise: ${exercises.first().name}."
+                }
+                coach.speak(cue)
+                coach.pulseHaptic(50L)
+            }
             PlayerPhase.EXERCISE -> {
-                val prefix = if (safeExerciseIndex == 0) "Warm-up complete! Let's begin the main workout. " else "Go! "
+                val prefix = if (safeExerciseIndex == 0) "Let's begin practice! " else "Go! "
                 coach.speak("$prefix${currentExercise.name}. ${currentExercise.coachingCue}")
                 coach.pulseHaptic(45L)
             }
             PlayerPhase.REST -> {
-                val upNext = nextExercise?.let { "Up next: ${it.name}." } ?: "Final stretch!"
-                coach.speak("Great job! Rest now. $upNext")
+                val cue = if (nextExercise != null) {
+                    "Great job! Rest now. Up next: ${nextExercise.name}."
+                } else {
+                    "Final exercise complete! Take a moment to breathe and recover."
+                }
+                coach.speak(cue)
                 coach.pulseHaptic(60L)
             }
             PlayerPhase.COMPLETE -> {
@@ -224,6 +274,41 @@ fun WorkoutPlayerScreen(
         }
     }
 
+    fun advancePhase() {
+        when (phase) {
+            PlayerPhase.GET_READY -> {
+                if (warmUps.isNotEmpty()) {
+                    warmUpIndex = 0
+                    phase = PlayerPhase.WARM_UP
+                } else {
+                    exerciseIndex = 0
+                    phase = PlayerPhase.EXERCISE
+                }
+            }
+            PlayerPhase.WARM_UP -> phase = PlayerPhase.WARM_UP_REST
+            PlayerPhase.WARM_UP_REST -> {
+                if (nextWarmUp != null) {
+                    warmUpIndex++
+                    phase = PlayerPhase.WARM_UP
+                } else {
+                    exerciseIndex = 0
+                    phase = PlayerPhase.EXERCISE
+                }
+            }
+            PlayerPhase.EXERCISE -> phase = PlayerPhase.REST
+            PlayerPhase.REST -> {
+                if (nextExercise != null) {
+                    exerciseIndex++
+                    phase = PlayerPhase.EXERCISE
+                } else {
+                    phase = PlayerPhase.COMPLETE
+                }
+            }
+            PlayerPhase.COMPLETE -> Unit
+        }
+        isPaused = false
+    }
+
     // Tick timer loop
     LaunchedEffect(phase, isPaused, warmUpIndex, safeExerciseIndex) {
         while (phase != PlayerPhase.COMPLETE && !isPaused) {
@@ -238,33 +323,7 @@ fun WorkoutPlayerScreen(
                     coach.pulseHaptic(25L)
                 }
             } else {
-                // Transition to next phase
-                when (phase) {
-                    PlayerPhase.WARM_UP -> {
-                        if (nextWarmUp != null) {
-                            warmUpIndex++
-                        } else {
-                            exerciseIndex = 0
-                            phase = PlayerPhase.EXERCISE
-                        }
-                    }
-                    PlayerPhase.EXERCISE -> {
-                        if (nextExercise != null) {
-                            phase = PlayerPhase.REST
-                        } else {
-                            phase = PlayerPhase.COMPLETE
-                        }
-                    }
-                    PlayerPhase.REST -> {
-                        if (nextExercise != null) {
-                            exerciseIndex++
-                            phase = PlayerPhase.EXERCISE
-                        } else {
-                            phase = PlayerPhase.COMPLETE
-                        }
-                    }
-                    PlayerPhase.COMPLETE -> Unit
-                }
+                advancePhase()
             }
         }
     }
@@ -326,9 +385,9 @@ fun WorkoutPlayerScreen(
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close workout", tint = PlayerText)
                     }
-                    val phaseAccent = when (phase) {
+                    val stageAccent = when (phase) {
                         PlayerPhase.WARM_UP -> SolarAmber
-                        PlayerPhase.REST -> VitalityTealLight
+                        PlayerPhase.GET_READY, PlayerPhase.WARM_UP_REST, PlayerPhase.REST -> VitalityTealLight
                         else -> PulseCoral
                     }
                     Column(
@@ -339,14 +398,17 @@ fun WorkoutPlayerScreen(
                     ) {
                         Text(
                             text = when (phase) {
+                                PlayerPhase.GET_READY -> "GET READY · BEFORE START"
                                 PlayerPhase.WARM_UP -> "WARM-UP ${warmUpIndex + 1} OF ${warmUps.size}"
-                                PlayerPhase.REST -> "REST & RECOVER"
+                                PlayerPhase.WARM_UP_REST -> if (isBeforeMainPractice) "REST · BEFORE PRACTICE" else "REST · WARM-UP"
+                                PlayerPhase.REST -> if (isFinalRecovery) "FINAL RECOVERY" else "REST & RECOVER"
                                 else -> "EXERCISE ${safeExerciseIndex + 1} OF ${exercises.size}"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = phaseAccent,
+                            color = stageAccent,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = routine.title,
@@ -374,15 +436,17 @@ fun WorkoutPlayerScreen(
                 Spacer(Modifier.height(8.dp))
 
                 val overallStepProgress = when (phase) {
-                    PlayerPhase.WARM_UP -> warmUpIndex.toFloat()
-                    PlayerPhase.EXERCISE -> warmUps.size + safeExerciseIndex.toFloat()
-                    PlayerPhase.REST -> warmUps.size + safeExerciseIndex + 0.5f
+                    PlayerPhase.GET_READY -> 0f
+                    PlayerPhase.WARM_UP -> warmUpIndex + 0.25f
+                    PlayerPhase.WARM_UP_REST -> warmUpIndex + 0.75f
+                    PlayerPhase.EXERCISE -> warmUps.size + safeExerciseIndex + 0.25f
+                    PlayerPhase.REST -> warmUps.size + safeExerciseIndex + 0.75f
                     PlayerPhase.COMPLETE -> totalSteps.toFloat()
                 } / totalSteps.coerceAtLeast(1).toFloat()
 
                 val stageAccent = when (phase) {
                     PlayerPhase.WARM_UP -> SolarAmber
-                    PlayerPhase.REST -> VitalityTealLight
+                    PlayerPhase.GET_READY, PlayerPhase.WARM_UP_REST, PlayerPhase.REST -> VitalityTealLight
                     else -> PulseCoral
                 }
 
@@ -400,21 +464,35 @@ fun WorkoutPlayerScreen(
 
                 // Video Demonstration Stage
                 val demoExercise = when {
+                    phase == PlayerPhase.GET_READY -> firstMove
                     phase == PlayerPhase.WARM_UP && currentWarmUp != null -> currentWarmUp
+                    phase == PlayerPhase.WARM_UP_REST -> nextWarmUp ?: exercises.first()
                     phase == PlayerPhase.REST && nextExercise != null -> nextExercise
                     else -> currentExercise
+                }
+                val demoAnimation = if (isFinalRecovery) {
+                    DemoAnimationType.BREATH_FOCUS
+                } else {
+                    demoExercise.animationType
                 }
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = PlayerCard,
-                    border = BorderStroke(1.dp, if (phase == PlayerPhase.WARM_UP) SolarAmber.copy(alpha = 0.45f) else PlayerOutline),
+                    border = BorderStroke(
+                        1.dp,
+                        when (phase) {
+                            PlayerPhase.WARM_UP -> SolarAmber.copy(alpha = 0.45f)
+                            PlayerPhase.GET_READY, PlayerPhase.WARM_UP_REST, PlayerPhase.REST -> VitalityTealLight.copy(alpha = 0.4f)
+                            else -> PlayerOutline
+                        }
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(250.dp)
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         ExerciseDemoCanvas(
-                            animationType = demoExercise.animationType,
+                            animationType = demoAnimation,
                             isPlaying = !isPaused,
                             speedMultiplier = speedMultiplier,
                             accentColor = stageAccent,
@@ -434,15 +512,19 @@ fun WorkoutPlayerScreen(
                                 modifier = Modifier.weight(1f, fill = false)
                             ) {
                                 Text(
-                                    text = when (phase) {
-                                        PlayerPhase.WARM_UP -> "WARM-UP · ${demoExercise.targetMuscles.removePrefix("Warm-Up · ")}"
-                                        PlayerPhase.REST -> "UP NEXT PREVIEW"
+                                    text = when {
+                                        phase == PlayerPhase.GET_READY -> "STARTING SOON"
+                                        phase == PlayerPhase.WARM_UP -> "WARM-UP · ${demoExercise.targetMuscles.removePrefix("Warm-Up · ")}"
+                                        isBeforeMainPractice -> "PRACTICE UP NEXT"
+                                        phase == PlayerPhase.WARM_UP_REST -> "NEXT WARM-UP PREVIEW"
+                                        isFinalRecovery -> "COOL DOWN & BREATHE"
+                                        phase == PlayerPhase.REST -> "UP NEXT PREVIEW"
                                         else -> demoExercise.targetMuscles
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = when (phase) {
                                         PlayerPhase.WARM_UP -> SolarAmber
-                                        PlayerPhase.REST -> VitalityTealLight
+                                        PlayerPhase.GET_READY, PlayerPhase.WARM_UP_REST, PlayerPhase.REST -> VitalityTealLight
                                         else -> PlayerText
                                     },
                                     maxLines = 1,
@@ -481,39 +563,41 @@ fun WorkoutPlayerScreen(
                         }
 
                         // External tutorial video link pill
-                        Surface(
-                            onClick = {
-                                val encoded = Uri.encode(demoExercise.videoSearchQuery)
-                                val intent = Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://www.youtube.com/results?search_query=$encoded")
-                                )
-                                runCatching { context.startActivity(intent) }
-                            },
-                            color = PlayerBg.copy(alpha = 0.75f),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                .minimumInteractiveComponentSize()
-                                .testTag("player_watch_tutorial_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        if (!isFinalRecovery) {
+                            Surface(
+                                onClick = {
+                                    val encoded = Uri.encode(demoExercise.videoSearchQuery)
+                                    val intent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://www.youtube.com/results?search_query=$encoded")
+                                    )
+                                    runCatching { context.startActivity(intent) }
+                                },
+                                color = PlayerBg.copy(alpha = 0.75f),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("player_watch_tutorial_button")
                             ) {
-                                Icon(
-                                    PulseIcons.Rounded.OpenInNew,
-                                    contentDescription = "Watch full tutorial",
-                                    tint = PlayerText,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    "Video Tutorial",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = PlayerText
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        PulseIcons.Rounded.OpenInNew,
+                                        contentDescription = "Watch full tutorial",
+                                        tint = PlayerText,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "Video Tutorial",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PlayerText
+                                    )
+                                }
                             }
                         }
                     }
@@ -521,11 +605,15 @@ fun WorkoutPlayerScreen(
 
                 Spacer(Modifier.height(18.dp))
 
-                // Warm-Up, Exercise, or Rest Title
+                // Phase Title
                 Text(
-                    text = when (phase) {
-                        PlayerPhase.WARM_UP -> currentWarmUp?.name ?: "Warm-Up"
-                        PlayerPhase.REST -> "Up Next: ${nextExercise?.name ?: "Cool Down"}"
+                    text = when {
+                        phase == PlayerPhase.GET_READY -> "Get Ready: ${firstMove.name}"
+                        phase == PlayerPhase.WARM_UP -> currentWarmUp?.name ?: "Warm-Up"
+                        isBeforeMainPractice -> "Practice Next: ${exercises.first().name}"
+                        phase == PlayerPhase.WARM_UP_REST -> "Up Next: ${nextWarmUp?.name ?: exercises.first().name}"
+                        isFinalRecovery -> "Recover After ${currentExercise.name}"
+                        phase == PlayerPhase.REST -> "Up Next: ${nextExercise?.name ?: "Cool Down"}"
                         else -> currentExercise.name
                     },
                     style = MaterialTheme.typography.headlineMedium,
@@ -553,9 +641,13 @@ fun WorkoutPlayerScreen(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = when (phase) {
-                                PlayerPhase.WARM_UP -> currentWarmUp?.coachingCue ?: "Move lightly and loosen your joints."
-                                PlayerPhase.REST -> "Breathe deep and shake out your limbs. Tap +15s if you need extra recovery."
+                            text = when {
+                                phase == PlayerPhase.GET_READY -> "Set up your space and breathe steadily before starting. Tap +15s if you need more prep time."
+                                phase == PlayerPhase.WARM_UP -> currentWarmUp?.coachingCue ?: "Move lightly and loosen your joints."
+                                isBeforeMainPractice -> "Warm-up complete! Catch your breath before main practice begins. Tap +15s if you need longer."
+                                phase == PlayerPhase.WARM_UP_REST -> "Shake out your limbs and take a calm breath between warm-up moves."
+                                isFinalRecovery -> "Every exercise is done! Breathe deep and let your heart rate settle before finishing."
+                                phase == PlayerPhase.REST -> "Breathe deep and shake out your limbs. Tap +15s if you need extra recovery."
                                 else -> currentExercise.coachingCue
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -577,41 +669,51 @@ fun WorkoutPlayerScreen(
                     strokeWidth = 12.dp,
                     modifier = Modifier.size(156.dp)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    ) {
                         Text(
                             text = DateKeyUtils.formatDuration(remainingSeconds),
                             style = MaterialTheme.typography.displayMedium,
                             color = PlayerText
                         )
                         Text(
-                            text = when (phase) {
-                                PlayerPhase.WARM_UP -> "WARM-UP"
-                                PlayerPhase.REST -> "REST"
+                            text = when {
+                                phase == PlayerPhase.GET_READY -> "GET READY"
+                                phase == PlayerPhase.WARM_UP -> "WARM-UP"
+                                isBeforeMainPractice -> "PREP REST"
+                                phase == PlayerPhase.WARM_UP_REST -> "REST"
+                                isFinalRecovery -> "RECOVERY"
+                                phase == PlayerPhase.REST -> "REST"
                                 else -> currentExercise.repsHint.uppercase()
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = when (phase) {
                                 PlayerPhase.WARM_UP -> SolarAmber
-                                PlayerPhase.REST -> VitalityTealLight
+                                PlayerPhase.GET_READY, PlayerPhase.WARM_UP_REST, PlayerPhase.REST -> VitalityTealLight
                                 else -> PlayerTextMuted
-                            }
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
 
-                // Skip Warm-Up action during WARM_UP
+                // Skip Warm-Up action during WARM_UP (lands in before-practice rest)
                 if (phase == PlayerPhase.WARM_UP) {
                     Spacer(Modifier.height(14.dp))
                     OutlinedButton(
                         onClick = {
-                            exerciseIndex = 0
-                            phase = PlayerPhase.EXERCISE
+                            warmUpIndex = warmUps.lastIndex
+                            phase = PlayerPhase.WARM_UP_REST
                             isPaused = false
                         },
                         shape = RoundedCornerShape(50),
                         border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.5f)),
                         modifier = Modifier
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("player_skip_warmup_button")
                     ) {
                         Icon(
@@ -621,26 +723,33 @@ fun WorkoutPlayerScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Skip Warm-Up", color = SolarAmber)
+                        Text(
+                            "Skip Warm-Up",
+                            color = SolarAmber,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
-                // Rest Adjust Buttons during REST
-                if (phase == PlayerPhase.REST) {
+                // Rest Adjust & Skip Controls during GET_READY, WARM_UP_REST, and REST
+                if (phase.isRestLike()) {
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(
                             onClick = {
-                                remainingSeconds = (remainingSeconds - 15).coerceAtLeast(5)
+                                remainingSeconds = (remainingSeconds - 5).coerceAtLeast(3)
                                 phaseTotalSeconds = maxOf(phaseTotalSeconds, remainingSeconds)
                             },
                             shape = RoundedCornerShape(50),
                             border = BorderStroke(1.dp, PlayerOutline),
-                            modifier = Modifier.height(48.dp)
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("player_rest_minus_button")
                         ) {
                             Icon(PulseIcons.Rounded.Remove, contentDescription = null, tint = PlayerText, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("15s", color = PlayerText)
+                            Text("5s", color = PlayerText, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = {
@@ -649,23 +758,50 @@ fun WorkoutPlayerScreen(
                             },
                             shape = RoundedCornerShape(50),
                             border = BorderStroke(1.dp, PlayerOutline),
-                            modifier = Modifier.height(48.dp)
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("player_rest_plus_button")
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, tint = PlayerText, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("15s", color = PlayerText)
+                            Text("15s", color = PlayerText, maxLines = 1)
                         }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    val skipLabel = when {
+                        phase == PlayerPhase.GET_READY -> "Start Now"
+                        isBeforeMainPractice -> "Start Practice"
+                        isFinalRecovery -> "Finish Workout"
+                        else -> "Skip Rest"
+                    }
+                    OutlinedButton(
+                        onClick = { advancePhase() },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, VitalityTealLight.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("player_skip_rest_button")
+                    ) {
+                        Icon(
+                            PulseIcons.Rounded.SkipNext,
+                            contentDescription = null,
+                            tint = VitalityTealLight,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            skipLabel,
+                            color = VitalityTealLight,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
                 Spacer(Modifier.height(22.dp))
 
                 // Main Transport Controls
-                val canGoPrev = when (phase) {
-                    PlayerPhase.WARM_UP -> warmUpIndex > 0
-                    PlayerPhase.EXERCISE, PlayerPhase.REST -> exerciseIndex > 0 || warmUps.isNotEmpty()
-                    PlayerPhase.COMPLETE -> false
-                }
+                val canGoPrev = phase != PlayerPhase.GET_READY && phase != PlayerPhase.COMPLETE
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -674,15 +810,31 @@ fun WorkoutPlayerScreen(
                     Surface(
                         onClick = {
                             when (phase) {
-                                PlayerPhase.WARM_UP -> if (warmUpIndex > 0) warmUpIndex--
-                                PlayerPhase.EXERCISE, PlayerPhase.REST -> {
+                                PlayerPhase.GET_READY -> Unit
+                                PlayerPhase.WARM_UP -> {
+                                    if (warmUpIndex > 0) {
+                                        warmUpIndex--
+                                        phase = PlayerPhase.WARM_UP_REST
+                                    } else {
+                                        phase = PlayerPhase.GET_READY
+                                    }
+                                }
+                                PlayerPhase.WARM_UP_REST -> {
+                                    phase = PlayerPhase.WARM_UP
+                                }
+                                PlayerPhase.EXERCISE -> {
                                     if (exerciseIndex > 0) {
                                         exerciseIndex--
-                                        phase = PlayerPhase.EXERCISE
+                                        phase = PlayerPhase.REST
                                     } else if (warmUps.isNotEmpty()) {
                                         warmUpIndex = warmUps.lastIndex
-                                        phase = PlayerPhase.WARM_UP
+                                        phase = PlayerPhase.WARM_UP_REST
+                                    } else {
+                                        phase = PlayerPhase.GET_READY
                                     }
+                                }
+                                PlayerPhase.REST -> {
+                                    phase = PlayerPhase.EXERCISE
                                 }
                                 PlayerPhase.COMPLETE -> Unit
                             }
@@ -717,42 +869,14 @@ fun WorkoutPlayerScreen(
                             Icon(
                                 imageVector = if (isPaused) Icons.Rounded.PlayArrow else PulseIcons.Rounded.Pause,
                                 contentDescription = if (isPaused) "Resume workout" else "Pause workout",
-                                tint = if (phase == PlayerPhase.REST || phase == PlayerPhase.WARM_UP) PlayerBg else Color.White,
+                                tint = if (phase.isRestLike() || phase == PlayerPhase.WARM_UP) PlayerBg else Color.White,
                                 modifier = Modifier.size(36.dp)
                             )
                         }
                     }
 
                     Surface(
-                        onClick = {
-                            when (phase) {
-                                PlayerPhase.WARM_UP -> {
-                                    if (nextWarmUp != null) {
-                                        warmUpIndex++
-                                    } else {
-                                        exerciseIndex = 0
-                                        phase = PlayerPhase.EXERCISE
-                                    }
-                                }
-                                PlayerPhase.EXERCISE -> {
-                                    if (nextExercise != null) {
-                                        phase = PlayerPhase.REST
-                                    } else {
-                                        phase = PlayerPhase.COMPLETE
-                                    }
-                                }
-                                PlayerPhase.REST -> {
-                                    if (nextExercise != null) {
-                                        exerciseIndex++
-                                        phase = PlayerPhase.EXERCISE
-                                    } else {
-                                        phase = PlayerPhase.COMPLETE
-                                    }
-                                }
-                                PlayerPhase.COMPLETE -> Unit
-                            }
-                            isPaused = false
-                        },
+                        onClick = { advancePhase() },
                         shape = CircleShape,
                         color = PlayerCardElevated,
                         modifier = Modifier
@@ -762,10 +886,14 @@ fun WorkoutPlayerScreen(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 PulseIcons.Rounded.SkipNext,
-                                contentDescription = when (phase) {
-                                    PlayerPhase.WARM_UP -> "Next warm-up"
-                                    PlayerPhase.REST -> "Skip rest"
-                                    else -> "Next exercise"
+                                contentDescription = when {
+                                    phase == PlayerPhase.GET_READY -> "Start now"
+                                    phase == PlayerPhase.WARM_UP -> "Rest after warm-up"
+                                    isBeforeMainPractice -> "Start practice"
+                                    phase == PlayerPhase.WARM_UP_REST -> "Next warm-up"
+                                    isFinalRecovery -> "Finish workout"
+                                    phase == PlayerPhase.REST -> "Skip rest"
+                                    else -> "Rest after exercise"
                                 },
                                 tint = PlayerText,
                                 modifier = Modifier.size(28.dp)

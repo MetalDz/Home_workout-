@@ -57,11 +57,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.Exercise
+import com.example.data.WorkoutCatalog
 import com.example.data.WorkoutRoutine
 import com.example.ui.components.ExerciseDemoCanvas
 import com.example.ui.components.PulseAsyncImage
 import com.example.ui.theme.PlayerBg
 import com.example.ui.theme.SolarAmber
+import com.example.ui.theme.VitalityTeal
 import com.example.ui.icons.PulseIcons
 
 @Composable
@@ -260,7 +262,7 @@ fun RoutineDetailScreen(
                             shape = RoundedCornerShape(50)
                         ) {
                             Text(
-                                text = "Start here · ~${(routine.warmUpDurationSeconds + 59) / 60} min",
+                                text = "Start here · ~${(routine.warmUpDurationSeconds + routine.warmUpRestSeconds + 59) / 60} min",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SolarAmber,
                                 fontWeight = FontWeight.Bold,
@@ -270,12 +272,25 @@ fun RoutineDetailScreen(
                     }
                 }
 
+                item {
+                    RestCueBanner(
+                        label = "Get ready · ${WorkoutCatalog.INITIAL_PREP_REST_SECONDS}s rest before start",
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                }
+
                 itemsIndexed(routine.warmUpExercises, key = { index, ex -> "warmup_${index}_${ex.id}" }) { index, exercise ->
                     val rowKey = "warmup_${index}_${exercise.id}"
+                    val restAfter = if (index < routine.warmUpExercises.lastIndex) {
+                        exercise.restAfterSeconds.coerceAtLeast(WorkoutCatalog.WARM_UP_REST_SECONDS)
+                    } else {
+                        WorkoutCatalog.BEFORE_PRACTICE_REST_SECONDS
+                    }
                     ExercisePreviewRow(
                         index = index + 1,
                         exercise = exercise,
                         isWarmUp = true,
+                        restSecondsOverride = restAfter,
                         isPreviewPlaying = activePreviewKey == rowKey,
                         onTogglePreview = {
                             activePreviewKey = if (activePreviewKey == rowKey) null else rowKey
@@ -319,12 +334,25 @@ fun RoutineDetailScreen(
                     }
                 }
 
+                item {
+                    RestCueBanner(
+                        label = "Before practice · ${WorkoutCatalog.BEFORE_PRACTICE_REST_SECONDS}s transition rest",
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                }
+
                 itemsIndexed(routine.exercises, key = { index, ex -> "main_${index}_${ex.id}" }) { index, exercise ->
                     val rowKey = "main_${index}_${exercise.id}"
+                    val restAfter = if (index < routine.exercises.lastIndex) {
+                        exercise.restAfterSeconds
+                    } else {
+                        routine.finalRecoverySeconds
+                    }
                     ExercisePreviewRow(
                         index = index + 1,
                         exercise = exercise,
                         isWarmUp = false,
+                        restSecondsOverride = restAfter,
                         isPreviewPlaying = activePreviewKey == rowKey,
                         onTogglePreview = {
                             activePreviewKey = if (activePreviewKey == rowKey) null else rowKey
@@ -339,6 +367,15 @@ fun RoutineDetailScreen(
                         },
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
+                }
+
+                if (routine.exercises.isNotEmpty()) {
+                    item {
+                        RestCueBanner(
+                            label = "After last exercise · ${routine.finalRecoverySeconds}s recovery rest",
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
+                    }
                 }
             }
         }
@@ -384,10 +421,45 @@ private fun DetailStatPill(
 }
 
 @Composable
+private fun RestCueBanner(
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = VitalityTeal.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, VitalityTeal.copy(alpha = 0.28f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = PulseIcons.Rounded.Schedule,
+                contentDescription = null,
+                tint = VitalityTeal,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = VitalityTeal,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun ExercisePreviewRow(
     index: Int,
     exercise: Exercise,
     isWarmUp: Boolean = false,
+    restSecondsOverride: Int = exercise.restAfterSeconds,
     isPreviewPlaying: Boolean = false,
     onTogglePreview: () -> Unit,
     onOpenTutorial: () -> Unit,
@@ -453,9 +525,9 @@ private fun ExercisePreviewRow(
                 )
                 Text(
                     text = if (isWarmUp) {
-                        "Warm-up · ${exercise.durationSeconds}s · ${exercise.repsHint}"
+                        "Warm-up · ${exercise.durationSeconds}s · Rest ${restSecondsOverride}s · ${exercise.repsHint}"
                     } else {
-                        "${exercise.durationSeconds}s · Rest ${exercise.restAfterSeconds}s · ${exercise.repsHint}"
+                        "${exercise.durationSeconds}s · Rest ${restSecondsOverride}s · ${exercise.repsHint}"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = accent
