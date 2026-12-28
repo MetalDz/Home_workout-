@@ -35,6 +35,7 @@ import java.util.UUID
 private const val TAG = "PulseCoachViewModel"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val MAX_HISTORY_MESSAGES = 12
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -387,6 +388,9 @@ class PulseCoachViewModel : ViewModel() {
                 if (replyText.isNotBlank()) {
                     modelHistory.add(content("user") { text(enrichedPrompt) })
                     modelHistory.add(content("model") { text(replyText) })
+                    while (modelHistory.size > MAX_HISTORY_MESSAGES) {
+                        modelHistory.removeAt(0)
+                    }
                     _messages.value = _messages.value + CoachMessage(
                         isUser = false,
                         text = replyText,
@@ -468,12 +472,16 @@ class PulseCoachViewModel : ViewModel() {
                 val checkInSummary = json.optString("checkInSummary").trim()
                     .ifEmpty { "Here is a focused summary based on your activity today." }
 
+                val rawRoutineId = json.optString("recommendedRoutineId").trim()
+                val validRoutineId = WorkoutCatalog.routineByIdOrNull(rawRoutineId)?.id
+                    ?: routineIds.firstOrNull().orEmpty()
+
                 _insightState.value = DailyInsightUiState.Success(
                     DailyCoachInsight(
                         headline = headline,
                         checkInSummary = checkInSummary,
                         actionTips = actionTips,
-                        recommendedRoutineId = json.optString("recommendedRoutineId").trim(),
+                        recommendedRoutineId = validRoutineId,
                         recommendedReason = json.optString("recommendedReason").trim(),
                         hydrationNudge = json.optString("hydrationNudge").trim(),
                         stepTip = json.optString("stepTip").trim()
@@ -496,11 +504,19 @@ class PulseCoachViewModel : ViewModel() {
     }
 
     private fun stripJsonFences(raw: String): String {
-        val trimmed = raw.trim()
-        if (!trimmed.startsWith("```")) return trimmed
-        val firstNewline = trimmed.indexOf('\n')
-        val withoutStart = if (firstNewline >= 0) trimmed.substring(firstNewline + 1) else trimmed.removePrefix("```")
-        return withoutStart.removeSuffix("```").trim()
+        var cleaned = raw.trim()
+        if (cleaned.startsWith("```")) {
+            val firstNewline = cleaned.indexOf('\n')
+            cleaned = if (firstNewline >= 0) cleaned.substring(firstNewline + 1) else cleaned.removePrefix("```")
+            cleaned = cleaned.removeSuffix("```").trim()
+        }
+        val startIdx = cleaned.indexOf('{')
+        val endIdx = cleaned.lastIndexOf('}')
+        return if (startIdx >= 0 && endIdx > startIdx) {
+            cleaned.substring(startIdx, endIdx + 1)
+        } else {
+            cleaned
+        }
     }
 
     fun generateCustomWorkout(

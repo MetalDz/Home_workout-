@@ -456,8 +456,11 @@ class PulseHomeViewModel(
         }
     }
 
-    fun buildSevenDayTrends(data: PulseDashboardData): List<DailyTrendPoint> {
-        val days = DateKeyUtils.lastNDays(7)
+    fun buildSevenDayTrends(
+        data: PulseDashboardData,
+        todayKey: String = DateKeyUtils.todayKey()
+    ): List<DailyTrendPoint> {
+        val days = DateKeyUtils.lastNDays(7, todayKey)
         val totalHabits = data.habits.size
         val workoutsByDay = data.workoutLogs.groupBy { it.dateKey }
         val caloriesByDay = data.calorieLogs.groupBy { it.dateKey }
@@ -501,17 +504,24 @@ class PulseHomeViewModel(
         }
     }
 
-    fun computeHabitStreak(habitId: String, checks: List<HabitCheck>): Int {
+    fun computeHabitStreak(
+        habitId: String,
+        checks: List<HabitCheck>,
+        todayKey: String = DateKeyUtils.todayKey()
+    ): Int {
         val completedDays = checks
             .filter { it.habitId == habitId && it.completed }
             .map { it.dateKey }
             .toSet()
-        return DateKeyUtils.computeStreak(completedDays)
+        return DateKeyUtils.computeStreak(completedDays, todayKey)
     }
 
-    fun computeWorkoutStreak(logs: List<WorkoutLog>): Int {
+    fun computeWorkoutStreak(
+        logs: List<WorkoutLog>,
+        todayKey: String = DateKeyUtils.todayKey()
+    ): Int {
         val activeDays = logs.map { it.dateKey }.toSet()
-        return DateKeyUtils.computeStreak(activeDays)
+        return DateKeyUtils.computeStreak(activeDays, todayKey)
     }
 
     companion object {

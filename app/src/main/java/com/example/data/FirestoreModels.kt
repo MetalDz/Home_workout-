@@ -163,7 +163,9 @@ object DateKeyUtils {
     private fun displayFormat(): SimpleDateFormat = displayFormatLocal.get()!!
     private fun timeLabelFormat(): SimpleDateFormat = timeLabelFormatLocal.get()!!
 
-    fun todayKey(): String = keyFormat().format(Date())
+    fun formatDateKey(date: Date): String = keyFormat().format(date)
+
+    fun todayKey(): String = formatDateKey(Date())
 
     fun formatCurrentTimeLabel(): String = timeLabelFormat().format(Date())
 
@@ -211,7 +213,7 @@ object DateKeyUtils {
         val clamped = totalSeconds.coerceAtLeast(0)
         val mins = clamped / 60
         val secs = clamped % 60
-        return String.format(Locale.US, "%d:%02d", mins, secs)
+        return if (secs < 10) "$mins:0$secs" else "$mins:$secs"
     }
 
     fun computeStreak(completedDateKeys: Set<String>, today: String = todayKey()): Int {

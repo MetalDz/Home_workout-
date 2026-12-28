@@ -262,7 +262,10 @@ fun RestTimerScreen(
                 strokeWidth = 16.dp,
                 modifier = Modifier.size(248.dp)
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                ) {
                     Text(
                         text = when {
                             completed && hiitMode -> "SESSION COMPLETE!"
@@ -272,13 +275,17 @@ fun RestTimerScreen(
                             else -> "READY"
                         },
                         style = MaterialTheme.typography.labelMedium,
-                        color = activeColor
+                        color = activeColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = DateKeyUtils.formatDuration(remaining),
                         style = MaterialTheme.typography.displayLarge,
-                        color = PlayerText
+                        color = PlayerText,
+                        maxLines = 1
                     )
                 }
             }

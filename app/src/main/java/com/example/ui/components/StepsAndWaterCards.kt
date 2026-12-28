@@ -78,7 +78,9 @@ fun StepsAndWaterSection(
     val safeStepsGoal = stepsGoal.coerceAtLeast(1000)
     val stepsProgress = (stepsCount.toFloat() / safeStepsGoal.toFloat()).coerceIn(0f, 1f)
     val strideCm = sensorState.strideCm.coerceIn(50, 110)
-    val distanceKm = String.format(Locale.US, "%.1f km", stepsCount * (strideCm / 100_000.0))
+    val distanceKm = remember(stepsCount, strideCm) {
+        String.format(Locale.US, "%.1f km", stepsCount * (strideCm / 100_000.0))
+    }
     val stepKcal = (stepsCount * (KCAL_PER_STEP_AT_DEFAULT_STRIDE * (strideCm / DEFAULT_STRIDE_CM.toDouble()))).toInt()
     val badgeLabel = sensorState.badgeLabel
     val isLiveBadge = sensorState.isListening

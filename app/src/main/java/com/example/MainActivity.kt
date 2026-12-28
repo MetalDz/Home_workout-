@@ -226,8 +226,8 @@ private fun PulseHomeApp(
         hasNotificationPermission = granted
         scope.launch {
             snackbarHostState.showSnackbar(
-                if (granted) "Water reminder notifications enabled."
-                else "Notification permission denied. Enable it in Settings to receive water alerts."
+                if (granted) "Reminder notifications enabled."
+                else "Notification permission denied. Enable it in Settings to receive alerts."
             )
         }
     }
@@ -279,8 +279,13 @@ private fun PulseHomeApp(
     var lastSyncedSteps by remember { mutableStateOf(0) }
     var lastStepSyncMillis by remember { mutableStateOf(0L) }
 
+    LaunchedEffect(todayKey) {
+        lastSyncedSteps = 0
+        lastStepSyncMillis = 0L
+    }
+
     // Sync real hardware/carryover/offset steps upward to Firestore (throttled to avoid per-step writes)
-    LaunchedEffect(loadedData != null, sensorState.totalTodaySteps, remoteTodaySteps) {
+    LaunchedEffect(loadedData != null, todayKey, sensorState.totalTodaySteps, remoteTodaySteps) {
         if (loadedData == null) return@LaunchedEffect
         val totalSteps = sensorState.totalTodaySteps
         if (totalSteps <= remoteTodaySteps) return@LaunchedEffect
@@ -404,11 +409,16 @@ private fun PulseHomeApp(
     }
 
     val requestPinWidget: () -> Unit = {
-        val manager = AppWidgetManager.getInstance(context)
-        val provider = ComponentName(context, PulseHomeWidgetProvider::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported) {
-            manager.requestPinAppWidget(provider, null, null)
-        } else {
+        val requested = runCatching {
+            val manager = AppWidgetManager.getInstance(context)
+            val provider = ComponentName(context, PulseHomeWidgetProvider::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported) {
+                manager.requestPinAppWidget(provider, null, null)
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (!requested) {
             scope.launch {
                 snackbarHostState.showSnackbar("Long-press your home screen and add the PulseHome widget.")
             }
@@ -571,8 +581,8 @@ private fun PulseHomeApp(
                         }
                         is UiState.Success -> {
                             val data = state.data
-                            val workoutStreak = remember(data.workoutLogs) {
-                                vm.computeWorkoutStreak(data.workoutLogs)
+                            val workoutStreak = remember(data.workoutLogs, todayKey) {
+                                vm.computeWorkoutStreak(data.workoutLogs, todayKey)
                             }
                             when (currentTab) {
                                 PulseTab.TODAY -> TodayScreen(
@@ -592,7 +602,7 @@ private fun PulseHomeApp(
                                     onNavigateCalories = { currentTab = PulseTab.CALORIES },
                                     onNavigateHabits = { currentTab = PulseTab.HABITS },
                                     onHabitQuickStep = { habit, next ->
-                                        vm.updateHabitProgress(habit, DateKeyUtils.todayKey(), next)
+                                        vm.updateHabitProgress(habit, todayKey, next)
                                     },
                                     onLoadStarterHabits = { vm.loadStarterHabits() },
                                     onOpenCoach = {
@@ -639,7 +649,7 @@ private fun PulseHomeApp(
                                     onOpenSleepReminders = { showSleepReminderDialog = true }
                                 )
                                 PulseTab.PROGRESS -> {
-                                    val trends = remember(data) { vm.buildSevenDayTrends(data) }
+                                    val trends = remember(data, todayKey) { vm.buildSevenDayTrends(data, todayKey) }
                                     ProgressScreen(
                                         data = data,
                                         userEmail = userEmail,
@@ -792,9 +802,12 @@ private fun PulseHomeApp(
     }
 
     if (showCoachSheet && loadedData != null) {
-        val streak = remember(loadedData.workoutLogs) { vm.computeWorkoutStreak(loadedData.workoutLogs) }
-        val timeLabel = remember(showCoachSheet) { DateKeyUtils.formatCurrentTimeLabel() }
-        val snapshot = remember(loadedData, sensorState, todayKey, streak, timeLabel) {
+        val streak = remember(loadedData.workoutLogs, todayKey) {
+            vm.computeWorkoutStreak(loadedData.workoutLogs, todayKey)
+        }
+        val timeLabel = remember(showCoachSheet, todayKey) { DateKeyUtils.formatCurrentTimeLabel() }
+        // Memoize daily log totals separately from step ticks to avoid rescanning logs while walking.
+        val coachBase = remember(loadedData, todayKey) {
             val activity = loadedData.dailyActivities.firstOrNull { it.dateKey == todayKey }
             var consumedSum = 0L
             var burnedManualSum = 0L
@@ -821,26 +834,16 @@ private fun PulseHomeApp(
             val consumed = consumedSum.toInt()
             val burnedTotal = (burnedWorkoutsSum + burnedManualSum).toInt()
             val calGoal = loadedData.profile.dailyCalorieGoal.toInt().coerceAtLeast(800)
-            val activeMin = (durationSum / 60L).toInt()
-            val resolvedSteps = maxOf((activity?.stepsCount ?: 0L).toInt(), sensorState.totalTodaySteps)
-            val strideCm = sensorState.strideCm.coerceIn(50, 110)
             CoachContextSnapshot(
                 firstName = loadedData.profile.displayName.trim().substringBefore(" ").ifBlank { "Athlete" },
-                workoutStreakDays = streak,
-                activeMinutesToday = activeMin,
+                activeMinutesToday = (durationSum / 60L).toInt(),
                 activeMinutesGoal = loadedData.profile.dailyWorkoutMinutesGoal.toInt(),
                 caloriesConsumed = consumed,
                 caloriesBurned = burnedTotal,
                 caloriesLeft = (calGoal - consumed + burnedTotal).coerceAtLeast(0),
                 caloriesGoal = calGoal,
-                stepsToday = resolvedSteps,
+                stepsToday = (activity?.stepsCount ?: 0L).toInt(),
                 stepsGoal = loadedData.profile.dailyStepsGoal.toInt(),
-                distanceKm = resolvedSteps * (strideCm / 100_000.0),
-                stepCalories = (resolvedSteps * (0.04 * (strideCm / 76.0))).toInt(),
-                stepSourceLabel = sensorState.source.label,
-                manualStepOffset = sensorState.manualOffset,
-                strideCm = strideCm,
-                paceStepsPerMin = sensorState.paceStepsPerMin,
                 waterGlasses = (activity?.waterGlasses ?: 0L).toInt(),
                 waterGoalGlasses = loadedData.profile.dailyWaterGoalGlasses.toInt(),
                 habitsDone = habitsDone,
@@ -850,7 +853,21 @@ private fun PulseHomeApp(
                 sleepMinute = loadedData.profile.sleepMinute.toInt(),
                 wakeReminderEnabled = loadedData.profile.wakeReminderEnabled,
                 wakeHour = loadedData.profile.wakeHour.toInt(),
-                wakeMinute = loadedData.profile.wakeMinute.toInt(),
+                wakeMinute = loadedData.profile.wakeMinute.toInt()
+            )
+        }
+        val snapshot = remember(coachBase, sensorState, streak, timeLabel) {
+            val resolvedSteps = maxOf(coachBase.stepsToday, sensorState.totalTodaySteps)
+            val strideCm = sensorState.strideCm.coerceIn(50, 110)
+            coachBase.copy(
+                workoutStreakDays = streak,
+                stepsToday = resolvedSteps,
+                distanceKm = resolvedSteps * (strideCm / 100_000.0),
+                stepCalories = (resolvedSteps * (0.04 * (strideCm / 76.0))).toInt(),
+                stepSourceLabel = sensorState.source.label,
+                manualStepOffset = sensorState.manualOffset,
+                strideCm = strideCm,
+                paceStepsPerMin = sensorState.paceStepsPerMin,
                 currentTimeLabel = timeLabel
             )
         }

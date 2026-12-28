@@ -21,12 +21,8 @@
 #-renamesourcefileattribute SourceFile
 
 # Preserve Firestore data model classes and annotations for reflection-based deserialization
+# (All Firestore models in FirestoreModels.kt carry explicit @Keep annotations.)
 -keep @androidx.annotation.Keep class * { *; }
--keepclassmembers class com.example.data.** {
-    <fields>;
-    <init>(...);
-    public *;
-}
 -keepattributes Signature,RuntimeVisibleAnnotations,AnnotationDefault,*Annotation*,EnclosingMethod,InnerClasses
 -keep class com.google.firebase.firestore.IgnoreExtraProperties { *; }
 -keep class com.google.firebase.firestore.DocumentId { *; }

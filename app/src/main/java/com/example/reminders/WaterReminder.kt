@@ -76,8 +76,6 @@ object WaterReminderScheduler {
         if (!forceReschedule && prefs.getString(KEY_WATER_SIG, null) == signature) {
             return
         }
-        prefs.edit().putString(KEY_WATER_SIG, signature).apply()
-
         val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val intent = Intent(appContext, WaterReminderReceiver::class.java).apply {
             putExtra(EXTRA_START_HOUR, safeStart)
@@ -86,17 +84,23 @@ object WaterReminderScheduler {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val pendingIntent = PendingIntent.getBroadcast(appContext, REQUEST_CODE, intent, flags)
 
-        alarmManager.cancel(pendingIntent)
-        if (!enabled) return
-
-        val safeIntervalMs = safeInterval * 60_000L
-        val triggerAt = System.currentTimeMillis() + safeIntervalMs
-        alarmManager.setInexactRepeating(
-            AlarmManager.RTC_WAKEUP,
-            triggerAt,
-            safeIntervalMs,
-            pendingIntent
-        )
+        val scheduled = runCatching {
+            alarmManager.cancel(pendingIntent)
+            if (enabled) {
+                val safeIntervalMs = safeInterval * 60_000L
+                val triggerAt = System.currentTimeMillis() + safeIntervalMs
+                alarmManager.setInexactRepeating(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAt,
+                    safeIntervalMs,
+                    pendingIntent
+                )
+            }
+            true
+        }.getOrDefault(false)
+        if (scheduled) {
+            prefs.edit().putString(KEY_WATER_SIG, signature).apply()
+        }
     }
 
     fun sendNotificationNow(context: Context): Boolean {

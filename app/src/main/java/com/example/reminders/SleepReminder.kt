@@ -13,7 +13,6 @@ import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
 import com.example.R
 import java.util.Calendar
-import java.util.Locale
 
 object SleepReminderScheduler {
     const val CHANNEL_ID = "pulsehome_sleep_reminders"
@@ -65,9 +64,7 @@ object SleepReminderScheduler {
         if (!forceReschedule && prefs.getString(KEY_SLEEP_SIG, null) == signature) {
             return
         }
-        prefs.edit().putString(KEY_SLEEP_SIG, signature).apply()
-
-        scheduleDailyAlarm(
+        val sleepOk = scheduleDailyAlarm(
             context = appContext,
             requestCode = SLEEP_REQUEST_CODE,
             isWakeUp = false,
@@ -75,7 +72,7 @@ object SleepReminderScheduler {
             hour = safeSleepH,
             minute = safeSleepM
         )
-        scheduleDailyAlarm(
+        val wakeOk = scheduleDailyAlarm(
             context = appContext,
             requestCode = WAKE_REQUEST_CODE,
             isWakeUp = true,
@@ -83,6 +80,9 @@ object SleepReminderScheduler {
             hour = safeWakeH,
             minute = safeWakeM
         )
+        if (sleepOk && wakeOk) {
+            prefs.edit().putString(KEY_SLEEP_SIG, signature).apply()
+        }
     }
 
     private fun scheduleDailyAlarm(
@@ -92,24 +92,27 @@ object SleepReminderScheduler {
         enabled: Boolean,
         hour: Int,
         minute: Int
-    ) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+    ): Boolean {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
         val intent = Intent(context, SleepReminderReceiver::class.java).apply {
             putExtra(EXTRA_IS_WAKE_UP, isWakeUp)
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val pendingIntent = PendingIntent.getBroadcast(context, requestCode, intent, flags)
 
-        alarmManager.cancel(pendingIntent)
-        if (!enabled) return
-
-        val triggerAt = nextOccurrenceMillis(hour, minute)
-        alarmManager.setInexactRepeating(
-            AlarmManager.RTC_WAKEUP,
-            triggerAt,
-            AlarmManager.INTERVAL_DAY,
-            pendingIntent
-        )
+        return runCatching {
+            alarmManager.cancel(pendingIntent)
+            if (enabled) {
+                val triggerAt = nextOccurrenceMillis(hour, minute)
+                alarmManager.setInexactRepeating(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAt,
+                    AlarmManager.INTERVAL_DAY,
+                    pendingIntent
+                )
+            }
+            true
+        }.getOrDefault(false)
     }
 
     private fun nextOccurrenceMillis(hour: Int, minute: Int): Long {
@@ -173,7 +176,8 @@ object SleepReminderScheduler {
             h > 12 -> h - 12
             else -> h
         }
-        return String.format(Locale.US, "%d:%02d %s", hour12, m, suffix)
+        val minStr = if (m < 10) "0$m" else "$m"
+        return "$hour12:$minStr $suffix"
     }
 
     fun sleepDurationLabel(sleepHour: Int, sleepMinute: Int, wakeHour: Int, wakeMinute: Int): String {

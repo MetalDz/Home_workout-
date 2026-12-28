@@ -36,44 +36,53 @@ class VoiceCoach(context: Context, initialEnabled: Boolean = true) : TextToSpeec
         }
     }
 
+    private val ttsLock = Any()
+
     override fun onInit(status: Int) {
-        if (shutdownCalled) return
-        if (status == TextToSpeech.SUCCESS) {
-            val langResult = tts?.setLanguage(Locale.US)
-            if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts?.language = Locale.getDefault()
-            }
-            tts?.setSpeechRate(1.0f)
-            tts?.setPitch(1.02f)
-            ready = true
-            // Flush queued initial cue so the very first warm-up/exercise prompt is never dropped.
-            pendingSpeech?.let { (message, flush) ->
+        val queued = synchronized(ttsLock) {
+            if (shutdownCalled) return
+            val engine = tts ?: return
+            if (status == TextToSpeech.SUCCESS) {
+                runCatching {
+                    val langResult = engine.setLanguage(Locale.US)
+                    if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        engine.language = Locale.getDefault()
+                    }
+                    engine.setSpeechRate(1.0f)
+                    engine.setPitch(1.02f)
+                }
+                ready = true
+                // Flush queued initial cue so the very first warm-up/exercise prompt is never dropped.
+                pendingSpeech.also { pendingSpeech = null }
+            } else {
+                ready = false
                 pendingSpeech = null
-                speak(message, flush)
+                Log.w(TAG, "TTS initialization failed with status=$status")
+                null
             }
-        } else {
-            ready = false
-            pendingSpeech = null
-            Log.w(TAG, "TTS initialization failed with status=$status")
         }
+        queued?.let { (message, flush) -> speak(message, flush) }
     }
 
     fun speak(message: String, flush: Boolean = true) {
         if (!enabled || shutdownCalled || message.isBlank()) return
-        if (!ready) {
-            pendingSpeech = message to flush
-            return
-        }
+        val engine = synchronized(ttsLock) {
+            if (shutdownCalled) return
+            if (!ready) {
+                pendingSpeech = message to flush
+                return
+            }
+            tts
+        } ?: return
         val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
         runCatching {
-            tts?.speak(message, mode, null, "pulse_${System.nanoTime()}")
+            engine.speak(message, mode, null, "pulse_${System.nanoTime()}")
         }
     }
 
     fun setRate(rate: Float) {
-        if (ready) {
-            tts?.setSpeechRate(rate.coerceIn(0.75f, 1.4f))
-        }
+        val engine = synchronized(ttsLock) { if (ready) tts else null } ?: return
+        runCatching { engine.setSpeechRate(rate.coerceIn(0.75f, 1.4f)) }
     }
 
     fun pulseHaptic(durationMs: Long = 35L) {
@@ -91,19 +100,24 @@ class VoiceCoach(context: Context, initialEnabled: Boolean = true) : TextToSpeec
     }
 
     fun stop() {
-        pendingSpeech = null
-        runCatching { tts?.stop() }
+        val engine = synchronized(ttsLock) {
+            pendingSpeech = null
+            tts
+        }
+        runCatching { engine?.stop() }
     }
 
     fun shutdown() {
-        shutdownCalled = true
-        pendingSpeech = null
-        runCatching {
-            tts?.stop()
-            tts?.shutdown()
+        val engine = synchronized(ttsLock) {
+            shutdownCalled = true
+            pendingSpeech = null
+            ready = false
+            tts.also { tts = null }
         }
-        tts = null
-        ready = false
+        runCatching {
+            engine?.stop()
+            engine?.shutdown()
+        }
     }
 
     companion object {

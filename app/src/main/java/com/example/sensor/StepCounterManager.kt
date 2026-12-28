@@ -100,7 +100,7 @@ class StepCounterManager(context: Context) : SensorEventListener {
         }
         val cal = Calendar.getInstance()
         cal.timeInMillis = nowMs
-        val today = DateKeyUtils.todayKey()
+        val today = DateKeyUtils.formatDateKey(cal.time)
         cal.set(Calendar.HOUR_OF_DAY, 0)
         cal.set(Calendar.MINUTE, 0)
         cal.set(Calendar.SECOND, 0)
